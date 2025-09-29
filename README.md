@@ -1,8 +1,8 @@
 <div align="center">
   <h1 align="center"> unitree_IL_lerobot </h1>
-  <h3 align="center"> Unitree Robotics </h3> 
+  <h3 align="center"> Unitree Robotics </h3>
   <p align="center">
-    <a href="./README.md"> English </a> | <a href="./docs/README_zh.md">中文</a> 
+    <a href="./README.md"> English </a> | <a href="./docs/README_zh.md">中文</a>
   </p>
     <p align="center">
      <a href="https://discord.gg/ZwcVwxv5rq" target="_blank"><img src="https://img.shields.io/badge/-Discord-5865F2?style=flat&logo=Discord&logoColor=white" alt="Unitree LOGO"></a>
@@ -210,7 +210,7 @@ To test your trained model on a real robot, you can use the eval_g1.py script lo
 # --ee: The type of end-effector, (e.g., dex3, dex1, inspire1, brainco).
 # --visualization: Whether to enable visualization; setting it to true enables it.
 # --send_real_robot: Whether to send commands to the real robot.
-# --sim: Whether to perform inference in the unitree_sim_isaaclab simulation environment.
+
 
 python unitree_lerobot/eval_robot/eval_g1.py  \
     --policy.path=unitree_lerobot/lerobot/outputs/train/2025-03-25/22-11-16_diffusion/checkpoints/100000/pretrained_model \
@@ -232,7 +232,25 @@ python unitree_lerobot/eval_robot/eval_g1.py  \
     --arm="G1_29" \
     --ee="dex3" \
     --visualization=true \
-    --sim=false
+
+If you want to run inference tests in the unitree_sim_isaaclab simulation environment, please execute:
+
+# --save_data: Allows recording data while running inference. At present, this option is limited to the sim environment.
+# --task_dir: the directory where data is stored
+# --max_episodes: the maximum number of inference runs per task; if exceeded, the task is considered failed by default
+
+python unitree_lerobot/eval_robot/eval_g1_sim.py  \
+    --policy.path=unitree_lerobot/lerobot/outputs/train/2025-03-25/22-11-16_diffusion/checkpoints/100000/pretrained_model \
+    --repo_id=unitreerobotics/G1_Dex3_ToastedBread_Dataset \
+    --root="" \
+    --episodes=0 \
+    --frequency=30 \
+    --arm="G1_29" \
+    --ee="dex3" \
+    --visualization=true \
+    --save_data=false \
+    --task_dir="./data" \
+    --max_episodes=1200
 
 # If you want to evaluate the model's performance on the dataset, use the command below for testing
 python unitree_lerobot/eval_robot/eval_g1_dataset.py  \
@@ -264,7 +282,7 @@ It is useful for testing and validating the robot's behavior using pre-recorded 
 # --ee              Type of end-effector used (e.g., dex3, dex1, inspire1, brainco)
 # --visualization   Enable or disable visualization during replay (true for enabling, false for disabling)
 
-python unitree_lerobot/eval_robot/repaly_robot.py \
+python unitree_lerobot/eval_robot/replay_robot.py \
     --repo_id=unitreerobotics/G1_Dex3_ToastedBread_Dataset \
     --root="" \
     --episodes=0 \

@@ -1,7 +1,6 @@
 import numpy as np
 import torch
-import argparse
-from typing import Any, Dict
+from typing import Any
 from contextlib import nullcontext
 from copy import copy
 import logging
@@ -49,14 +48,12 @@ def predict_action(
         for name in observation:
             if not use_dataset:
                 # Skip non-tensor observations (like task strings)
-                if not hasattr(observation[name], 'unsqueeze'):
+                if not hasattr(observation[name], "unsqueeze"):
                     continue
                 if "images" in name:
-                    # Convert RGB to BGR
-                    observation[name] = observation[name][:, :, [2, 1, 0]]  # RGB -> BGR
                     observation[name] = observation[name].type(torch.float32) / 255
                     observation[name] = observation[name].permute(2, 0, 1).contiguous()
-        
+
             observation[name] = observation[name].unsqueeze(0).to(device)
 
         observation["task"] = [task if task else ""]
@@ -74,7 +71,11 @@ def predict_action(
     return action
 
 
-def cleanup_resources(image_info: Dict[str, Any]):
+def reset_policy(policy: PreTrainedPolicy):
+    policy.reset()
+
+
+def cleanup_resources(image_info: dict[str, Any]):
     """Safely close and unlink shared memory resources."""
     logger_mp.info("Cleaning up shared memory resources.")
     for shm in image_info["shm_resources"]:
@@ -103,7 +104,6 @@ def to_scalar(x):
     return float(x)
 
 
-
 @dataclass
 class EvalRealConfig:
     repo_id: str
@@ -120,7 +120,6 @@ class EvalRealConfig:
     # Mode flags
     motion: bool = False
     headless: bool = False
-    sim: bool = False
     visualization: bool = False
     send_real_robot: bool = False
     use_dataset: bool = False

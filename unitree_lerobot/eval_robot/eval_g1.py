@@ -33,8 +33,7 @@ from unitree_lerobot.eval_robot.utils.utils import (
     predict_action,
     to_list,
     to_scalar,
-    EvalRealConfig
-
+    EvalRealConfig,
 )
 from unitree_lerobot.eval_robot.utils.rerun_visualizer import RerunLogger, visualization_data
 
@@ -65,8 +64,8 @@ def eval_policy(
         robot_interface = setup_robot_interface(cfg)
 
         # Unpack interfaces for convenience
-        arm_ctrl, arm_ik, ee_shared_mem, arm_dof, ee_dof, sim_state_subscriber = (
-            robot_interface[key] for key in ["arm_ctrl", "arm_ik", "ee_shared_mem", "arm_dof", "ee_dof", "sim_state_subscriber"]
+        arm_ctrl, arm_ik, ee_shared_mem, arm_dof, ee_dof = (
+            robot_interface[key] for key in ["arm_ctrl", "arm_ik", "ee_shared_mem", "arm_dof", "ee_dof"]
         )
         tv_img_array, wrist_img_array, tv_img_shape, wrist_img_shape, is_binocular, has_wrist_cam = (
             image_info[key]
@@ -79,7 +78,6 @@ def eval_policy(
                 "has_wrist_cam",
             ]
         )
-        
 
         # Get initial pose from the first step of the dataset
         from_idx = dataset.episode_data_index["from"][0].item()
@@ -89,19 +87,17 @@ def eval_policy(
         user_input = input("Enter 's' to initialize the robot and start the evaluation: ")
         idx = 0
         print(f"user_input: {user_input}")
+        full_state = None
         if user_input.lower() == "s":
-        
             # "The initial positions of the robot's arm and fingers take the initial positions during data recording."
             logger_mp.info("Initializing robot to starting pose...")
             tau = robot_interface["arm_ik"].solve_tau(init_arm_pose)
             robot_interface["arm_ctrl"].ctrl_dual_arm(init_arm_pose, tau)
             time.sleep(1.0)  # Give time for the robot to move
-
             # --- Run Main Loop ---
             logger_mp.info(f"Starting evaluation loop at {cfg.frequency} Hz.")
             while True:
                 loop_start_time = time.perf_counter()
-
                 # 1. Get Observations
                 observation, current_arm_q = process_images_and_observations(
                     tv_img_array, wrist_img_array, tv_img_shape, wrist_img_shape, is_binocular, has_wrist_cam, arm_ctrl
@@ -112,7 +108,9 @@ def eval_policy(
                         full_state = np.array(ee_shared_mem["state"][:])
                         left_ee_state = full_state[:ee_dof]
                         right_ee_state = full_state[ee_dof:]
-                state_tensor = torch.from_numpy(np.concatenate((current_arm_q, left_ee_state, right_ee_state), axis=0)).float()
+                state_tensor = torch.from_numpy(
+                    np.concatenate((current_arm_q, left_ee_state, right_ee_state), axis=0)
+                ).float()
                 observation["observation.state"] = state_tensor
                 # 2. Get Action from Policy
                 action = predict_action(
@@ -124,12 +122,10 @@ def eval_policy(
                     use_dataset=cfg.use_dataset,
                 )
                 action_np = action.cpu().numpy()
-
                 # 3. Execute Action
                 arm_action = action_np[:arm_dof]
                 tau = arm_ik.solve_tau(arm_action)
                 arm_ctrl.ctrl_dual_arm(arm_action, tau)
-                # logger_mp.info(f"arm_action {arm_action}, tau {tau}")
 
                 if cfg.ee:
                     ee_action_start_idx = arm_dof
@@ -149,16 +145,11 @@ def eval_policy(
                 idx += 1
                 # Maintain frequency
                 time.sleep(max(0, (1.0 / cfg.frequency) - (time.perf_counter() - loop_start_time)))
-
     except Exception as e:
         logger_mp.info(f"An error occurred: {e}")
     finally:
         if image_info:
             cleanup_resources(image_info)
-        # Clean up sim state subscriber if it exists
-        if 'sim_state_subscriber' in locals() and sim_state_subscriber:
-            sim_state_subscriber.stop_subscribe()
-            logger_mp.info("SimStateSubscriber cleaned up")
 
 
 @parser.wrap()

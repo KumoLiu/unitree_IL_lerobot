@@ -1,5 +1,5 @@
 from multiprocessing import shared_memory, Value, Array, Lock
-from typing import Any, Dict
+from typing import Any
 import numpy as np
 import argparse
 import threading
@@ -14,6 +14,9 @@ from unitree_lerobot.eval_robot.robot_control.robot_hand_unitree import (
     Dex3_1_Controller,
     Dex1_1_Gripper_Controller,
 )
+
+from unitree_lerobot.eval_robot.utils.episode_writer import EpisodeWriter
+
 from unitree_lerobot.eval_robot.robot_control.robot_hand_inspire import Inspire_Controller
 from unitree_lerobot.eval_robot.robot_control.robot_hand_brainco import Brainco_Controller
 
@@ -34,7 +37,7 @@ ARM_CONFIG = {
 }
 
 # Configuration for end-effectors
-EE_CONFIG: Dict[str, Dict[str, Any]] = {
+EE_CONFIG: dict[str, dict[str, Any]] = {
     "dex3": {
         "controller": Dex3_1_Controller,
         "dof": 7,
@@ -65,10 +68,10 @@ EE_CONFIG: Dict[str, Dict[str, Any]] = {
 }
 
 
-def setup_image_client(args: argparse.Namespace) -> Dict[str, Any]:
+def setup_image_client(args: argparse.Namespace) -> dict[str, Any]:
     """Initializes and starts the image client and shared memory."""
     # image client: img_config should be the same as the configuration in image_server.py (of Robot's development computing unit)
-    if args.sim:
+    if getattr(args, "sim", False):
         img_config = {
             "fps": 30,
             "head_camera_type": "opencv",
@@ -111,7 +114,7 @@ def setup_image_client(args: argparse.Namespace) -> Dict[str, Any]:
     tv_img_shm = shared_memory.SharedMemory(create=True, size=np.prod(tv_img_shape) * np.uint8().itemsize)
     tv_img_array = np.ndarray(tv_img_shape, dtype=np.uint8, buffer=tv_img_shm.buf)
 
-    if WRIST and args.sim:
+    if WRIST and getattr(args, "sim", False):
         wrist_img_shape = (img_config["wrist_camera_image_shape"][0], img_config["wrist_camera_image_shape"][1] * 2, 3)
         wrist_img_shm = shared_memory.SharedMemory(create=True, size=np.prod(wrist_img_shape) * np.uint8().itemsize)
         wrist_img_array = np.ndarray(wrist_img_shape, dtype=np.uint8, buffer=wrist_img_shm.buf)
@@ -122,7 +125,7 @@ def setup_image_client(args: argparse.Namespace) -> Dict[str, Any]:
             wrist_img_shm_name=wrist_img_shm.name,
             server_address="127.0.0.1",
         )
-    elif WRIST and not args.sim:
+    elif WRIST and not getattr(args, "sim", False):
         wrist_img_shape = (img_config["wrist_camera_image_shape"][0], img_config["wrist_camera_image_shape"][1] * 2, 3)
         wrist_img_shm = shared_memory.SharedMemory(create=True, size=np.prod(wrist_img_shape) * np.uint8().itemsize)
         wrist_img_array = np.ndarray(wrist_img_shape, dtype=np.uint8, buffer=wrist_img_shm.buf)
@@ -152,18 +155,19 @@ def setup_image_client(args: argparse.Namespace) -> Dict[str, Any]:
     }
 
 
-def _resolve_out_len(spec: Dict[str, Any]) -> int:
+def _resolve_out_len(spec: dict[str, Any]) -> int:
     return int(spec.get("out_len", 2 * int(spec["dof"])))
 
 
-def setup_robot_interface(args: argparse.Namespace) -> Dict[str, Any]:
+def setup_robot_interface(args: argparse.Namespace) -> dict[str, Any]:
     """
     Initializes robot controllers and IK solvers based on configuration.
     """
     # ---------- Arm ----------
     arm_spec = ARM_CONFIG[args.arm]
     arm_ik = arm_spec["ik_solver"]()
-    arm_ctrl = arm_spec["controller"](motion_mode=args.motion, simulation_mode=args.sim)
+    is_sim = getattr(args, "sim", False)
+    arm_ctrl = arm_spec["controller"](motion_mode=args.motion, simulation_mode=is_sim)
 
     # ---------- End Effector (optional) ----------
     ee_ctrl, ee_shared_mem, ee_dof = None, {}, 0
@@ -184,7 +188,7 @@ def setup_robot_interface(args: argparse.Namespace) -> Dict[str, Any]:
 
         state_arr, action_arr = Array("d", out_len, lock=False), Array("d", out_len, lock=False)
 
-        ee_ctrl = spec["controller"](left_in, right_in, data_lock, state_arr, action_arr, simulation_mode=args.sim)
+        ee_ctrl = spec["controller"](left_in, right_in, data_lock, state_arr, action_arr, simulation_mode=is_sim)
 
         ee_shared_mem = {
             "left": left_in,
@@ -195,14 +199,31 @@ def setup_robot_interface(args: argparse.Namespace) -> Dict[str, Any]:
         }
 
     # ---------- Simulation helpers (optional) ----------
-    sim_state_subscriber = None
-    if getattr(args, "sim", False):
+    episode_writer = None
+    if is_sim:
         reset_pose_publisher = ChannelPublisher("rt/reset_pose/cmd", String_)
         reset_pose_publisher.Init()
-        from unitree_lerobot.eval_robot.utils.sim_state_topic import start_sim_state_subscribe
+        from unitree_lerobot.eval_robot.utils.sim_state_topic import (
+            start_sim_state_subscribe,
+            start_sim_reward_subscribe,
+        )
 
         sim_state_subscriber = start_sim_state_subscribe()
-
+        sim_reward_subscriber = start_sim_reward_subscribe()
+        if getattr(args, "save_data", False) and getattr(args, "task_dir", None):
+            episode_writer = EpisodeWriter(args.task_dir, frequency=30, image_size=[640, 480])
+        return {
+            "arm_ctrl": arm_ctrl,
+            "arm_ik": arm_ik,
+            "ee_ctrl": ee_ctrl,
+            "ee_shared_mem": ee_shared_mem,
+            "arm_dof": int(arm_spec["dof"]),
+            "ee_dof": ee_dof,
+            "sim_state_subscriber": sim_state_subscriber,
+            "sim_reward_subscriber": sim_reward_subscriber,
+            "episode_writer": episode_writer,
+            "reset_pose_publisher": reset_pose_publisher,
+        }
     return {
         "arm_ctrl": arm_ctrl,
         "arm_ik": arm_ik,
@@ -210,7 +231,6 @@ def setup_robot_interface(args: argparse.Namespace) -> Dict[str, Any]:
         "ee_shared_mem": ee_shared_mem,
         "arm_dof": int(arm_spec["dof"]),
         "ee_dof": ee_dof,
-        "sim_state_subscriber": sim_state_subscriber,
     }
 
 
@@ -232,7 +252,7 @@ def process_images_and_observations(
         "observation.images.cam_left_high": torch.from_numpy(left_top_cam),
         "observation.images.cam_right_high": torch.from_numpy(right_top_cam) if is_binocular else None,
         "observation.images.cam_left_wrist": torch.from_numpy(left_wrist_cam) if has_wrist_cam else None,
-        "observation.images.cam_right_wrist": torch.from_numpy(right_wrist_cam) if has_wrist_cam  else None,
+        "observation.images.cam_right_wrist": torch.from_numpy(right_wrist_cam) if has_wrist_cam else None,
     }
     current_arm_q = arm_ctrl.get_current_dual_arm_q()
 
@@ -252,3 +272,8 @@ def process_images_and_observations_gr00t(
     current_arm_q = arm_ctrl.get_current_dual_arm_q()
 
     return observation, current_arm_q
+
+def publish_reset_category(category: int, publisher):  # Scene Reset signal
+    msg = String_(data=str(category))
+    publisher.Write(msg)
+    logger_mp.info(f"published reset category: {category}")

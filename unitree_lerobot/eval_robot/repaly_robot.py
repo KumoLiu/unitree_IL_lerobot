@@ -62,9 +62,14 @@ def replay_main(cfg: EvalRealConfig):
     from_idx = dataset.episode_data_index["from"][0].item()
     step = dataset[from_idx]
     init_left_arm_pose = step["observation.state"][:14].cpu().numpy()
-
-    user_input = input("Please enter the start signal (enter 's' to start the subsequent program):")
-    if user_input.lower() == "s":
+    while True:
+        user_input = input("Enter 's' to start replay, or 'q' to quit: ")
+        if user_input.lower() == "q":
+            logger_mp.info("Quit signal received. Exiting replay loop.")
+            break
+        if user_input.lower() != "s":
+            logger_mp.info("Unrecognized input. Enter 's' to start or 'q' to quit.")
+            continue
         # "The initial positions of the robot's arm and fingers take the initial positions during data recording."
         logger_mp.info("Initializing robot to starting pose...")
         tau = arm_ik.solve_tau(init_left_arm_pose)
@@ -110,6 +115,11 @@ def replay_main(cfg: EvalRealConfig):
 
             # Maintain frequency
             time.sleep(max(0, (1.0 / cfg.frequency) - (time.perf_counter() - loop_start_time)))
+        # After replay, return to initial pose and wait for next start
+        logger_mp.info("Replay complete. Returning robot to initial pose and waiting for next start...")
+        tau = arm_ik.solve_tau(init_left_arm_pose)
+        arm_ctrl.ctrl_dual_arm(init_left_arm_pose, tau)
+        time.sleep(1)
 
     cleanup_resources(image_info)
 

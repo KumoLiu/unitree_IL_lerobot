@@ -214,10 +214,21 @@ To test your trained model on a real robot, you can use the eval_g1.py script lo
 
 python unitree_lerobot/eval_robot/eval_g1.py  \
     --policy.path=unitree_lerobot/lerobot/outputs/train/2025-03-25/22-11-16_diffusion/checkpoints/100000/pretrained_model \
+    --repo_id=i4h/g1-pick-pear-v1 \
+    --root="" \
+    --episodes=0 \
+    --frequency=60 \
+    --arm="G1_29" \
+    --ee="dex3" \
+    --visualization=true \
+    --sim=false
+
+python unitree_lerobot/eval_robot/eval_g1.py  \
+    --policy.path=unitree_lerobot/lerobot/outputs/train/2025-03-25/22-11-16_diffusion/checkpoints/100000/pretrained_model \
     --repo_id=unitreerobotics/G1_Dex3_ToastedBread_Dataset \
     --root="" \
     --episodes=0 \
-    --frequency=30 \
+    --frequency=60 \
     --arm="G1_29" \
     --ee="dex3" \
     --visualization=true \

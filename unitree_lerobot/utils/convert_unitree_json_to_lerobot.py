@@ -70,15 +70,34 @@ class JsonDataset:
         self.episode_paths = []
         self.task_paths = []
 
-        for task_path in glob.glob(os.path.join(self.data_dirs, "*")):
-            if os.path.isdir(task_path):
-                episode_paths = glob.glob(os.path.join(task_path, "*"))
-                if episode_paths:
-                    self.task_paths.append(task_path)
-                    self.episode_paths.extend(episode_paths)
+        # Check if data_dirs contains episodes directly (has data.json files)
+        direct_episodes = glob.glob(os.path.join(self.data_dirs, "*", self.json_file))
+
+        if direct_episodes:
+            # Direct episode structure: data_dirs contains episodes directly
+            print(f"Detected direct episode structure with {len(direct_episodes)} episodes")
+            for episode_json_path in direct_episodes:
+                episode_path = os.path.dirname(episode_json_path)
+                self.episode_paths.append(episode_path)
+            self.task_paths = [self.data_dirs]  # The main directory is the task
+        else:
+            # Task/episode structure: data_dirs contains task directories, each with episodes
+            print("Detected task/episode directory structure")
+            for task_path in glob.glob(os.path.join(self.data_dirs, "*")):
+                if os.path.isdir(task_path):
+                    episode_paths = glob.glob(os.path.join(task_path, "*"))
+                    # Filter to only include directories that contain data.json
+                    valid_episode_paths = [ep for ep in episode_paths 
+                                         if os.path.isdir(ep) and 
+                                         os.path.exists(os.path.join(ep, self.json_file))]
+                    if valid_episode_paths:
+                        self.task_paths.append(task_path)
+                        self.episode_paths.extend(valid_episode_paths)
 
         self.episode_paths = sorted(self.episode_paths)
         self.episode_ids = list(range(len(self.episode_paths)))
+
+        print(f"Found {len(self.episode_paths)} episodes across {len(self.task_paths)} task(s)")
 
     def __len__(self) -> int:
         """Return the number of episodes in the dataset."""
